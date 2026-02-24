@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ANANT GPT | Vision & Image Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        html, body { height: 100%; overflow: hidden; position: fixed; width: 100%; font-family: 'Inter', sans-serif; }
+        body { background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%); display: flex; flex-direction: column; }
+        .glass-header { background: rgba(255, 255, 255, 0.8); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(0,0,0,0.05); }
+        .chat-container { flex: 1; overflow-y: auto; padding-bottom: 20px; scroll-behavior: smooth; }
+        .ai-msg { background: white; border-radius: 20px 20px 20px 4px; max-width: 85%; box-shadow: 0 4px 15px rgba(0,0,0,0.05); border: 1px solid rgba(0,0,0,0.03); }
+        .user-msg { background: #000000; color: white; border-radius: 20px 20px 4px 20px; max-width: 85%; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .input-card { background: white; border-radius: 24px; box-shadow: 0 -5px 25px rgba(0,0,0,0.05); }
+        .mic-active { color: #ff4757 !important; animation: ripple 1.5s infinite; }
+        @keyframes ripple { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+        .sys-badge { font-size: 9px; font-weight: bold; padding: 2px 8px; border-radius: 20px; background: #ebf5ff; color: #007aff; margin-bottom: 6px; display: inline-block; }
+        .gen-image { width: 100%; border-radius: 12px; margin-top: 10px; border: 2px solid #eee; }
+        .preview-box { width: 50px; height: 50px; border-radius: 8px; object-fit: cover; display: none; border: 2px solid black; }
+    </style>
+</head>
+<body>
+
+    <script>
+        const GROQ_KEY = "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"; 
+        const SERP_KEY = "fafa51fce83b3408d6041ec41f8ea073cdf4ff97a901966e010158fa6a3b125e";
+        const OWNER = "Anant";
+        let selectedImageData = null;
+    </script>
+
+    <header class="p-4 glass-header flex justify-between items-center sticky top-0 z-50">
+        <div class="flex items-center gap-3">
+            <button class="p-2 hover:bg-gray-100 rounded-full transition"><i data-lucide="layout-grid"></i></button>
+            <h1 class="text-xl font-black tracking-tighter text-black">ANANT GPT</h1>
+        </div>
+        <div id="statusInfo" class="text-[10px] font-bold text-blue-600 animate-pulse uppercase">System Online</div>
+    </header>
+
+    <main id="chatWindow" class="chat-container p-4 space-y-6"></main>
+
+    <footer class="p-4 bg-transparent pt-0">
+        <div class="flex items-center gap-2 mb-2 px-2">
+            <img id="imagePreview" class="preview-box" />
+            <div id="cancelImg" onclick="clearImage()" class="hidden bg-red-500 text-white rounded-full p-1 cursor-pointer"><i data-lucide="x" class="w-3 h-3"></i></div>
+        </div>
+        
+        <div class="max-w-4xl mx-auto input-card p-2 flex items-end gap-2 border border-white/50 shadow-xl">
+            <button onclick="document.getElementById('fileInput').click()" class="p-3 text-gray-400 hover:text-blue-500 transition">
+                <i data-lucide="camera" class="w-6 h-6"></i>
+            </button>
+            <input type="file" id="fileInput" class="hidden" accept="image/*" onchange="previewImage(event)">
+
+            <button onclick="startVoice()" class="p-3 text-gray-400 hover:text-black transition">
+                <i id="micIcon" data-lucide="mic" class="w-6 h-6"></i>
+            </button>
+            
+            <textarea id="userInput" rows="1" placeholder="Ask about image or 'Generate image of...'" 
+                class="flex-1 bg-transparent p-3 outline-none resize-none max-h-40 text-[16px] font-medium"
+                oninput="this.style.height='';this.style.height=this.scrollHeight+'px'"></textarea>
+            
+            <button onclick="handleSend()" class="bg-black text-white p-4 rounded-2xl hover:scale-105 active:scale-95 transition-all shadow-lg">
+                <i data-lucide="send" class="w-5 h-5"></i>
+            </button>
+        </div>
+    </footer>
+
+    <script>
+        lucide.createIcons();
+        const chatWindow = document.getElementById('chatWindow');
+        const userInput = document.getElementById('userInput');
+        const synth = window.speechSynthesis;
+
+        function previewImage(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    selectedImageData = e.target.result;
+                    document.getElementById('imagePreview').src = selectedImageData;
+                    document.getElementById('imagePreview').style.display = "block";
+                    document.getElementById('cancelImg').classList.remove('hidden');
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function clearImage() {
+            selectedImageData = null;
+            document.getElementById('imagePreview').style.display = "none";
+            document.getElementById('cancelImg').classList.add('hidden');
+            document.getElementById('fileInput').value = "";
+        }
+
+        function speak(text) {
+            synth.cancel();
+            const utterance = new SpeechSynthesisUtterance(text.replace(/[*#]/g, "")); 
+            utterance.lang = 'en-US';
+            synth.speak(utterance);
+        }
+
+        async function handleSend() {
+            const txt = userInput.value.trim();
+            if(!txt && !selectedImageData) return;
+
+            addMsg(txt || "Analyzing Image...", 'user');
+            userInput.value = "";
+            
+            // --- IMAGE GENERATION (AI Image Feature) ---
+            if (txt.toLowerCase().includes("generate image") || txt.toLowerCase().includes("create image")) {
+                const prompt = txt.replace(/generate image|create image|of/gi, "").trim();
+                const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true`;
+                addMsg(`Generating image for: "${prompt}"...`, 'ai', 'Image AI');
+                const imgTag = `<img src="${imgUrl}" class="gen-image" onload="window.scrollTo(0, document.body.scrollHeight)">`;
+                addMsg(imgTag, 'ai', 'ANANT AI');
+                speak("Sir, I have generated the image for you.");
+                return;
+            }
+
+            // --- VISION & CHAT (Gemini/Groq Logic) ---
+            document.getElementById('statusInfo').innerText = "Analyzing...";
+            
+            try {
+                let reply = "";
+                // If there's an image, we use a vision-capable flow
+                if(selectedImageData) {
+                    // Vision integration usually requires a specific endpoint, 
+                    // here we use a simple text-based explanation or you can connect Gemini Vision API
+                    reply = "Sir, I see the image. It looks like you've uploaded a file. (To fully analyze pixels, connect Gemini Vision API key).";
+                }
+
+                const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${GROQ_KEY}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        model: "llama-3.3-70b-versatile",
+                        messages: [
+                            { role: "system", content: `You are ANANT GPT. Creator: ${OWNER}. If the user asks for an image, tell them you are generating it.` },
+                            { role: "user", content: txt }
+                        ]
+                    })
+                });
+                const data = await res.json();
+                reply = data.choices[0].message.content;
+                
+                addMsg(reply, 'ai', 'ANANT GPT');
+                speak(reply);
+                clearImage();
+            } catch { addMsg("Error connecting to neural link.", 'ai'); }
+            document.getElementById('statusInfo').innerText = "System Online";
+        }
+
+        function addMsg(text, role, badge = null) {
+            const d = document.createElement('div');
+            d.className = `p-4 ${role === 'user' ? 'user-msg ml-auto' : 'ai-msg mr-auto'} animate-in slide-in-from-bottom-2`;
+            let badgeHtml = badge ? `<span class="sys-badge">${badge}</span>` : "";
+            d.innerHTML = `${badgeHtml}<div class="text-[15px] leading-relaxed">${text}</div>`;
+            chatWindow.appendChild(d);
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }
+
+        // Voice Recognition
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if(SpeechRecognition) {
+            const recognition = new SpeechRecognition();
+            recognition.onstart = () => { synth.cancel(); document.getElementById('micIcon').classList.add('mic-active'); };
+            recognition.onend = () => document.getElementById('micIcon').classList.remove('mic-active');
+            recognition.onresult = (e) => { userInput.value = e.results[0][0].transcript; handleSend(); };
+            window.startVoice = () => recognition.start();
+        }
+    </script>
+</body>
+</html>
